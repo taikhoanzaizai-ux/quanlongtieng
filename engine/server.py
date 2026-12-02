@@ -927,6 +927,7 @@ class EditRequest(BaseModel):
     ratio_height:int=Field(default=9,ge=1,le=100)
     frame_fit:Literal['contain','cover']='contain'
     frame_color:str=Field(default='#101b15',pattern=r'^#[0-9a-fA-F]{6}$')
+    output_format:Literal['mp4','webm']='mp4'
     output_folder:str|None=None
     output_name:str='Revoice-video'
 
@@ -1125,10 +1126,19 @@ def render_edit(b,jid):
                 filters.append(f'[{last}]trim=start={b.export_start}:end={region_end},setpts=PTS-STARTPTS[regionvideo]');last='regionvideo'
                 filters.append(f'[{audio_index}:a]atrim=start={b.export_start}:end={region_end},asetpts=PTS-STARTPTS[regionaudio]')
             filters.append(f'[{last}]format=yuv420p[final]')
-            out=newpath('.mp4') if final else tmp/f'pass-{pass_no}.mp4'
+            webm=final and b.output_format=='webm'
+            out=newpath('.'+b.output_format) if final else tmp/f'pass-{pass_no}.mp4'
             message(jid,f'Đang xuất hình lượt {pass_no+1}/{len(chunks)} (tối đa 8 nguồn/lượt)…')
-            maps=['-map','[final]']+(['-map','[regionaudio]' if ranged else f'{audio_index}:a:0','-c:a','aac'] if final else ['-an'])
-            run([*args,'-filter_complex_threads','1','-filter_complex',';'.join(filters),*maps,'-t',region_duration if final else dur,'-c:v','libx264','-threads','2','-preset','fast' if final else 'ultrafast','-crf','20' if final else '16','-movflags','+faststart',out],cwd=tmp)
+            maps=['-map','[final]']+(['-map','[regionaudio]' if ranged else f'{audio_index}:a:0','-c:a','libopus' if webm else 'aac'] if final else ['-an'])
+            if webm:
+                encoding=['-c:v','libvpx-vp9','-threads','2','-deadline','good','-cpu-used','4','-crf','30','-b:v','0']
+            else:
+                encoding=['-c:v','libx264','-threads','2','-preset','fast' if final else 'ultrafast','-crf','20' if final else '16','-movflags','+faststart']
+            try:
+                run([*args,'-filter_complex_threads','1','-filter_complex',';'.join(filters),*maps,'-t',region_duration if final else dur,*encoding,out],cwd=tmp)
+            except Exception:
+                out.unlink(missing_ok=True)
+                raise
             previous=out
         warnings=[]
         try:saved=save_output_copy(out,b.output_folder,b.output_name)
