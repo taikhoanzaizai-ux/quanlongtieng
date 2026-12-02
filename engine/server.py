@@ -486,10 +486,14 @@ def synthesize_aidancing(b, jid):
                     page.goto('https://audio.aidancing.net/', wait_until='domcontentloaded', timeout=30000)
                     page.locator('#text').fill(text, timeout=10000)
                     page.locator('input#audio').set_input_files(str(sample), timeout=10000)
+                    # The site truncates each displayed job title. Use the newest
+                    # result in this isolated browser context, not the submitted script.
+                    results = page.locator('#jobs li:has(.job-title)')
+                    if results.count():
+                        raise RuntimeError('Phiên AI Dancing đã có tác vụ khác. Mở lại chức năng tạo giọng để thử lại.')
                     page.locator('#go').click(timeout=10000)
                     message(jid, 'AI Dancing đang tạo giọng…')
-                    result = page.locator('#jobs li').filter(has_text=text).first
-                    download_link = result.locator('a[download]')
+                    download_link = results.first.locator('a[download]')
                     download_link.wait_for(state='visible', timeout=180000)
                     with page.expect_download(timeout=30000) as download:
                         download_link.click()
