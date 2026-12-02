@@ -1,0 +1,26 @@
+{
+  "openai": {
+    "label": "OpenAI · GPT", "endpoint": "https://api.openai.com/v1", "protocol": "responses", "env": "OPENAI_API_KEY", "key_url": "https://platform.openai.com/api-keys", "key_label": "Tạo API key OpenAI", "paid": true,
+    "note": "Dùng OpenAI API, thanh toán riêng với ChatGPT. Model khả dụng phụ thuộc tài khoản API của bạn. Không cần cài Ollama.",
+    "models": [{"id":"gpt-6.1-sol","label":"GPT-6.1 Sol · cân bằng"},{"id":"gpt-6-luna","label":"GPT-6 Luna · tiết kiệm"},{"id":"gpt-6-astra","label":"GPT-6 Astra · tác vụ phức tạp"}]
+  },
+  "gemini": {
+    "label": "Google · Gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai", "protocol": "chat", "env": "GEMINI_API_KEY", "key_url": "https://aistudio.google.com/apikey", "key_label": "Tạo Gemini API key", "paid": true,
+    "note": "Dùng API key Google AI Studio. Hạn mức, model và phí phụ thuộc tài khoản Google; không dùng API key OpenAI.",
+    "models": [{"id":"gemini-3.8-flash","label":"Gemini 3.8 Flash"}]
+  },
+  "deepseek": {
+    "label": "DeepSeek", "endpoint": "https://api.deepseek.com", "protocol": "chat", "env": "DEEPSEEK_API_KEY", "key_url": "https://platform.deepseek.com/api_keys", "key_label": "Tạo DeepSeek API key", "paid": true,
+    "note": "Dùng API key DeepSeek và số dư riêng của dịch vụ. Có thể tải danh sách model theo tài khoản.",
+    "models": [{"id":"deepseek-flash","label":"DeepSeek Flash"},{"id":"deepseek-v4-pro","label":"DeepSeek V4 Pro"}]
+  },
+  "ollama": {
+    "label": "Ollama · chạy trên máy", "endpoint": "http://127.0.0.1:11435/v1", "protocol": "chat", "env": "", "key_url": "https://ollama.com/download/windows", "key_label": "Cài Ollama cho Windows", "paid": false,
+    "note": "Không cần API key. Cài Ollama và tải model qua CAI_AI_KICH_BAN.bat. Chọn model đã cài trên máy; tốc độ phụ thuộc cấu hình.",
+    "models": [{"id":"qwen2.5:7b","label":"Qwen2.5 7B"},{"id":"qwen2.5:3b","label":"Qwen2.5 3B · nhẹ hơn"},{"id":"llama3.1:8b","label":"Llama 3.1 8B"},{"id":"gemma3:4b","label":"Gemma 3 4B"}]
+  },
+  "custom": {
+    "label": "API tùy chỉnh", "endpoint": "", "protocol": "chat", "env": "REVOICE_API_KEY", "key_url": "", "key_label": "", "paid": true,
+    "note": "Nhập endpoint, tên model và khóa của dịch vụ bạn chọn. Hỗ trợ Chat Completions hoặc Responses; dịch vụ ngoài máy phải dùng HTTPS.", "models": []
+  }
+}

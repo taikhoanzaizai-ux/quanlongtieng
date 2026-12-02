@@ -1,0 +1,12 @@
+const assert=require('assert'),fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync('dist/editor.js','utf8');
+const model={clips:[{id:'voice',kind:'audio',volume:1,start:2,duration:4},{id:'music',kind:'audio',volume:.25,start:0,duration:9},{id:'video',kind:'video',volume:1},{id:'text',kind:'text',text:'keep',volume:1},{id:'other',kind:'audio',volume:.6}]};
+let chosen=['voice','music','text'],history=[],sync=0;
+const ctx={exporting:false,Number,Set,data:()=>model,selectedTimelineClips:()=>model.clips.filter(c=>chosen.includes(c.id)),checkpoint:()=>history.push(structuredClone(model.clips)),syncMedia:()=>sync++,render(){},draw(){},status(){},toast(){}};
+vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('function volumeClips('),src.indexOf('function openVolume(')),ctx);
+assert.equal(ctx.applyClipVolume(150),true);assert.equal(model.clips[0].volume,1.5);assert.equal(model.clips[1].volume,1.5);assert.equal(model.clips[3].volume,1);assert.equal(model.clips[4].volume,.6);assert.equal(history.length,1);assert.equal(sync,1);assert.equal(model.clips[0].start,2);assert.equal(model.clips[0].duration,4);
+chosen=['video'];assert.equal(ctx.applyClipVolume(0),true);assert.equal(model.clips[2].volume,0);assert.equal(ctx.applyClipVolume(200),true);assert.equal(model.clips[2].volume,2);
+for(const bad of [NaN,Infinity,-1,201])assert.equal(ctx.applyClipVolume(bad),false);
+const count=history.length;chosen=['text'];assert.equal(ctx.applyClipVolume(50),false);assert.equal(history.length,count);chosen=['voice'];ctx.exporting=true;assert.equal(ctx.applyClipVolume(10),false);assert.equal(history.length,count);
+model.clips=history[0];assert.equal(model.clips[0].volume,1);assert.equal(model.clips[1].volume,.25);
+console.log('Clip volume applies once per selected audio/video group, preserves cuts/unselected text and audio, supports mute/boost and undo, rejects invalid levels and export mutations');

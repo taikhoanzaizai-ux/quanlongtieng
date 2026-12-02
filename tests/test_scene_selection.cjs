@@ -1,0 +1,13 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),m=require('../dist/editor-math.js'),text=fs.readFileSync('dist/editor.js','utf8');
+const nodes={},elements=[],$=id=>nodes[id]||(nodes[id]={checked:false,disabled:false,value:'40',textContent:'',hidden:false,style:{},onclick:null});
+const clips=[{id:'a',kind:'video',start:0,duration:2,track:0},{id:'b',kind:'video',start:2,duration:3,track:0},{id:'fixed',kind:'video',start:5,duration:4,track:0}];
+for(const [i,c]of clips.entries())elements.push({dataset:{clip:c.id},classList:{toggle(){}},setAttribute(){},getBoundingClientRect:()=>({left:100+i*100,right:140+i*100,top:20,bottom:60})});
+const events={},c={EditMath:m,$,structuredClone,sceneSelection:new Set(),selectionAnchor:null,selected:null,marquee:null,drag:null,exporting:false,undo:[],redo:[],state:{editor:{clips:structuredClone(clips)},captions:[]},data:()=>c.state.editor,document:{querySelectorAll:()=>elements,createElement:()=>({style:{}})},window:{addEventListener:(k,f)=>events[k]=f},pausePlayback(){},inspector(){},render(){},renderCaptions(){},syncMedia(){},draw(){},status(){},toast(){},seek(){}};
+$('tlContent').getBoundingClientRect=()=>({left:0,top:0});$('tlContent').append=()=>{};
+vm.createContext(c);vm.runInContext(text.slice(text.indexOf('function snapshot()'),text.indexOf('function baseClip(')),c);vm.runInContext(text.slice(text.indexOf('function allTimelineClips()'),text.indexOf('function beginDrag(')),c);
+c.pickScene(clips[0],{ctrlKey:true});assert.equal(c.sceneSelection.size,1);c.pickScene(clips[1],{ctrlKey:true});assert.equal(c.sceneSelection.size,2);c.pickScene(clips[0],{ctrlKey:true});assert(!c.sceneSelection.has('a'));
+c.sceneSelection.clear();c.selectionAnchor='a';c.pickScene(clips[2],{shiftKey:true});assert.equal(c.sceneSelection.size,3);
+c.beginMarquee({preventDefault(){},clientX:90,clientY:10,button:0});c.moveMarquee({clientX:260,clientY:70});c.finishMarquee();assert.deepEqual([...c.sceneSelection],['a','b']);assert.equal(nodes.editShuffleSelected.disabled,false);
+const before=JSON.stringify(c.state.editor.clips);nodes.editShuffleSelected.onclick();assert.notEqual(JSON.stringify(c.state.editor.clips),before);assert.deepEqual(c.state.editor.clips.find(x=>x.id==='fixed'),clips[2]);assert.equal(c.undo.length,1);c.doUndo();assert.equal(JSON.stringify(c.state.editor.clips),before);c.doRedo();assert.notEqual(JSON.stringify(c.state.editor.clips),before);
+c.sceneSelection.clear();c.selected=null;c.updateSceneSelection();assert.equal(nodes.editShuffleSelected.disabled,true);
+console.log('Ctrl/Shift selection, marquee, selected-only random action and one-step Undo/Redo passed');

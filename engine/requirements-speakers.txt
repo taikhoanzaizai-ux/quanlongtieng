@@ -1,0 +1,5 @@
+sherpa-onnx>=1.10.28,<2
+onnxruntime>=1.20,<2
+huggingface-hub>=0.34,<2
+socksio>=1.0
+soundfile>=0.13

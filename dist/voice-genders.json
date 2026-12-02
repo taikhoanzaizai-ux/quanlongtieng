@@ -1,0 +1,109 @@
+{
+  "Adam bựa": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Trúc Ly": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Thiện Minh": {
+    "gender": "male",
+    "aliases": [
+      "Anh Khôi"
+    ]
+  },
+  "Mai Anh": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Hải Đăng": {
+    "gender": "male",
+    "aliases": [
+      "Minh Quân Pro",
+      "Minh Quân"
+    ]
+  },
+  "Thùy Dung": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Thiền Tâm Đức": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Ngọc Huyền": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Quang Sơn": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Ngọc Trân": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Minh Đức": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Phạm Tuyên": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Thái Sơn": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Xuân Vĩnh": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Thanh Bình": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Ngọc Linh": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Đoan Trang": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Thục Đoan": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Minh Triết": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Mỹ Duyên": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Quỳnh Anh": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Đức Trí": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Kim Thanh": {
+    "gender": "female",
+    "aliases": []
+  },
+  "Adam": {
+    "gender": "male",
+    "aliases": []
+  },
+  "Quốc Tuấn": {
+    "gender": "male",
+    "aliases": [
+      "Mạnh Dũng"
+    ]
+  }
+}

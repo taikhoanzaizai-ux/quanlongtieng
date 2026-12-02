@@ -1,0 +1,15 @@
+/.venv/
+/data/
+/models/
+/exports/
+/logs/
+/runtime/
+/tools/
+/*.exe
+*.zip
+__pycache__/
+.pytest_cache/
+.env
+*.pem
+*.key
+cookies*.txt
