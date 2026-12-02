@@ -37,7 +37,35 @@ def installed_version(root):
     return (root / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def release_manifest(current):
+    request = Request(f"https://github.com/{REPO}/releases/latest/download/windows-update.json",
+                      headers={"User-Agent": "Quan-Auto-Long-Tieng"})
+    with urlopen(request, timeout=20) as response:
+        payload = response.read(4097)
+    if len(payload) > 4096:
+        raise ValueError("Thông tin bản cập nhật vượt giới hạn.")
+    release = json.loads(payload)
+    version = release["version"]
+    if version_key(version) <= version_key(current):
+        return None
+    digest, size = release["digest"], release["size"]
+    if not re.fullmatch(r"[a-f0-9]{64}", digest) or type(size) is not int or not 0 < size <= MAX_BYTES:
+        raise ValueError("Thông tin SHA-256 hoặc kích thước bản cập nhật không hợp lệ.")
+    tag = "v" + version.removeprefix("v")
+    url = f"https://github.com/{REPO}/releases/download/{quote(tag, safe='')}/{ASSET}"
+    return {"version": tag[1:], "url": url, "digest": digest, "size": size}
+
+
 def latest_release(current):
+    try:
+        return release_manifest(current)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+    return latest_release_api(current)
+
+
+def latest_release_api(current):
     request = Request(f"https://api.github.com/repos/{REPO}/releases/latest",
                       headers={"Accept": "application/vnd.github+json", "User-Agent": "Quan-Auto-Long-Tieng"})
     try:
