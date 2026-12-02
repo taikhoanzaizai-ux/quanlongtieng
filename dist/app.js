@@ -76,9 +76,63 @@ $('translateExisting').onclick=async()=>{if(!requireEngine())return;if(!state.ca
 $('autoSubTimeline').onclick=async()=>{if(!requireEngine())return;if(!window.VideoEditor?.active)return toast('Thêm video hoặc giọng đọc vào timeline trước.');try{const r=await job('/api/timeline/autosub',{...await window.VideoEditor.payload(),...asrOptions(false)},$('autoSubTimeline'));window.VideoEditor.setCaptions(r.captions);if(r.warnings?.length)window.VideoEditor.status(r.warnings.join('\n'),true);toast('Đã tạo auto sub theo âm thanh trên timeline.')}catch(e){window.VideoEditor.status(e.message,true);toast(e.message)}};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{state.voiceMode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('selected',x===b));['preset','clone','upload'].forEach(k=>$(k+'Box').hidden=k!==state.voiceMode)});
 $('refFile').onchange=e=>{refFile=e.target.files[0];if(!refFile)return;$('refPlayer').src=urlFor('ref',refFile);$('refPlayer').hidden=false;toast('Đã thêm giọng mẫu để clone.')};
-function setDub(url,file=null){pause();dubFile=file;engineDub=null;voiceAudio.src=url;$('dubPlayer').src=url;$('dubPlayer').hidden=false;video.volume=+$('originalVolume').value;renderTimeline();window.VideoEditor?.addVoice(url,file)}
+function setDub(url,file=null,name=null){pause();dubFile=file;engineDub=null;voiceAudio.src=url;$('dubPlayer').src=url;$('dubPlayer').hidden=false;video.volume=+$('originalVolume').value;renderTimeline();window.VideoEditor?.addVoice(url,file,name)}
 $('dubFile').onchange=e=>{const f=e.target.files[0];if(f){setDub(urlFor('dub',f),f);toast('Đã thay âm thanh video bằng bản thu của bạn.')}};
 async function generateVoice(preview){if(state.voiceMode==='upload'){if(!voiceAudio.src)return toast('Chọn bản thu trước.');previewOnlyVoice=true;return voiceAudio.play()}if(!requireEngine())return;if(!['vi','en'].includes($('targetLang').value))return toast('VieNeu hỗ trợ lồng tiếng Việt/Anh. Chọn một trong hai ngôn ngữ này hoặc tải bản thu riêng.');const text=$('voiceText').value.trim();if(!text)return toast('Nhập nội dung đọc hoặc dịch video trước.');if(state.voiceMode==='clone'&&!refFile)return toast('Tải giọng mẫu để clone.');const button=preview?$('previewVoice'):$('generateVoice');try{let reference=null;if(state.voiceMode==='clone')reference=(await upload(refFile,'audio')).id;const selectedCaptions=state.voiceCaptions?.length&&text===state.voiceCaptions.map(c=>c.text).join('\n')?state.voiceCaptions:state.captions;const synced=!preview&&selectedCaptions.length&&text===selectedCaptions.map(c=>c.text).join('\n');const r=await job('/api/tts',{text:preview?text.slice(0,240):text,voice:$('voiceSelect').value,reference,speed:+$('speed').value,captions:synced?selectedCaptions:null,duration:outputDuration()||null},button);if(preview){previewOnlyVoice=true;const a=new Audio('/api/files/'+r.id);a.play().catch(()=>toast('Nhấn nghe thử lại để phát.'));toast('Đang phát mẫu VieNeu thực tế.')}else{setDub('/api/files/'+r.id);engineDub=r.id;toast(synced?'Đã tạo giọng và khớp theo thời gian từng câu.':'Đã tạo giọng. Nội dung sửa riêng được phát từ đầu video.')}}catch(e){toast(e.message)}}
+let aiDancingResult = null;
+const aiDancingButton = $('aiDancingGenerate');
+const aiDancingStatus = $('aiDancingStatus');
+
+aiDancingButton.onclick = async () => {
+  if (aiDancingButton.disabled || !requireEngine()) return;
+  const sample = $('aiDancingSample').files[0];
+  const text = $('voiceText').value.trim();
+  if (!sample) return toast('Chọn tệp giọng mẫu cho AI Dancing.');
+  if (!text || text.length > 2000) return toast('Nhập từ 1 đến 2.000 ký tự vào Nội dung lồng tiếng.');
+  if (sample.size > 50 * 1024 * 1024) return toast('Chọn giọng mẫu có dung lượng tối đa 50 MB.');
+
+  aiDancingButton.disabled = true;
+  aiDancingResult = null;
+  $('aiDancingUse').hidden = true;
+  const player = $('aiDancingPlayer');
+  player.pause();
+  player.removeAttribute('src');
+  player.hidden = true;
+  const project = state.dialogue;
+  const sourceGeneration = sourceLoadGeneration;
+  aiDancingStatus.textContent = 'Đang chuẩn bị tệp giọng mẫu…';
+  try {
+    const reference = await upload(sample, 'audio');
+    aiDancingStatus.textContent = 'Đang tạo giọng AI Dancing trong nền…';
+    const result = await job('/api/tts/aidancing', {text, reference: reference.id}, null);
+    if (sourceLoadGeneration !== sourceGeneration || state.dialogue !== project) {
+      aiDancingStatus.textContent = 'Dự án đã thay đổi trong lúc tạo giọng.';
+      return;
+    }
+    aiDancingResult = {id: result.id, sourceGeneration};
+    player.src = '/api/files/' + result.id;
+    player.hidden = false;
+    $('aiDancingUse').hidden = false;
+    aiDancingStatus.textContent = 'Đã tạo giọng AI Dancing. Bạn có thể nghe thử hoặc đưa vào timeline.';
+    toast('Giọng AI Dancing đã sẵn sàng trong mục Dịch & giọng.');
+  } catch (error) {
+    aiDancingStatus.textContent = error.message;
+    toast(error.message);
+  } finally {
+    aiDancingButton.disabled = false;
+  }
+};
+
+$('aiDancingUse').onclick = () => {
+  if (!aiDancingResult || aiDancingResult.sourceGeneration !== sourceLoadGeneration) {
+    return toast('Dự án đã thay đổi. Tạo lại giọng cho dự án hiện tại.');
+  }
+  $('aiDancingPlayer').pause();
+  setDub('/api/files/' + aiDancingResult.id, null, 'Giọng AI Dancing');
+  engineDub = aiDancingResult.id;
+  toast('Đã đưa giọng AI Dancing vào timeline từ đầu video.');
+};
+
 $('previewVoice').onclick=()=>generateVoice(true);$('generateVoice').onclick=()=>generateVoice(false);
 $('saveProject').onclick=async()=>{const ids=['sourceLang','targetLang','fontFamily','fontSize','textColor','accentColor','strokeColor','subPosition','subsEnabled','speed','originalVolume','previewScale','ratioWidth','ratioHeight','frameFit','frameColor','voiceSelect','voiceText','shuffleEnabled','autoRewrite','asrEngine','asrModel','translatorMode'];const controls={};for(const id of ids)controls[id]=$(id).type==='checkbox'?$(id).checked:$(id).value;const saved=await download(JSON.stringify({version:1,name:$('projectName').value,state,controls,media:{video:sourceFile?.name,voice:dubFile?.name,font:fontFile?.name}},null,2),$('projectName').value+'.json','application/json');if(saved)toast('Đã lưu thiết lập dự án. Chọn lại các tệp video, giọng và font khi mở.');};
 $('projectOpen').onclick=()=>$('projectFile').click();$('projectFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(Array.isArray(p)){state.captions=p;renderCaptions();renderTimeline();updateSub();toast('Đã khôi phục phụ đề từ bộ xử lý.');return}if(p.version!==1||!p.state||!Array.isArray(p.state.captions)||!Array.isArray(p.state.scenes))throw Error();if(p.state.captions.some(c=>typeof c.text!=='string'||!Number.isFinite(c.start)||!Number.isFinite(c.end)||c.end<=c.start)||p.state.scenes.some(s=>!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.start<0||s.end<=s.start))throw Error();pause();state=p.state;$('projectName').value=p.name||'Dự án';for(const [id,val] of Object.entries(p.controls||{})){const el=$(id);if(el&&['INPUT','SELECT','TEXTAREA'].includes(el.tagName)){if(el.type==='checkbox')el.checked=!!val;else el.value=val}}document.querySelectorAll('[data-effect]').forEach(b=>b.classList.toggle('selected',b.dataset.effect===state.effect));renderCaptions();renderScenes();renderTimeline();setAspect();window.TextTools?.sync();window.EraseTools?.refresh();updateSub();if(state.editor?.version===2)window.VideoEditor?.restore();toast('Đã mở thiết lập. Nếu đổi video, hãy chọn video trước rồi mở lại JSON này.')}catch{toast('Tệp dự án không hợp lệ.')}};
