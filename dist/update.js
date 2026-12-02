@@ -5,6 +5,7 @@
   async function request(path, method = "GET") {
     const response = await fetch("/api/update/" + path, {
       method,
+      cache: "no-store",
       headers: method === "POST" ? { "Content-Type": "application/json" } : {},
       body: method === "POST" ? "{}" : undefined,
     });
@@ -14,7 +15,7 @@
   }
 
   request("status").then(result => {
-    button.hidden = !result.supported;
+    if (!result.supported) button.title = "Mở bằng Quân Auto Lồng Tiếng.exe để cập nhật.";
     if (result.error) status.textContent = "Cập nhật thất bại. Đã mở lại bản cũ. " + result.error;
   }).catch(() => {});
 
@@ -22,6 +23,11 @@
     button.disabled = true;
     try {
       status.textContent = "Đang kiểm tra phiên bản…";
+      const current = await request("status");
+      if (!current.supported) {
+        status.textContent = "Mở bằng Quân Auto Lồng Tiếng.exe để cập nhật.";
+        return;
+      }
       const result = await request("check", "POST");
       if (!result.version) {
         status.textContent = "Bạn đang dùng phiên bản mới nhất đã phát hành.";
