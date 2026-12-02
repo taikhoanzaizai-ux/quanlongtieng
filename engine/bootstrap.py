@@ -198,7 +198,9 @@ def open_app(url,root,log):
     if not browser:
         log.say('Không tìm thấy Edge/Chrome để mở cửa sổ phần mềm. Mở thủ công '+url+' trong trình duyệt của bạn.');return False
     profile=root/'runtime/browser';profile.mkdir(parents=True,exist_ok=True)
-    subprocess.Popen([str(browser),'--app='+url,'--user-data-dir='+str(profile),'--disk-cache-dir='+str(root/'runtime/cache/browser'),'--no-first-run','--no-default-browser-check'],cwd=root,env={**os.environ,**configure(root,activate=False)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    # Load the new interface when the launcher reuses an existing browser profile.
+    app_url=f'{url}/?app_version={VERSION}'
+    subprocess.Popen([str(browser),'--app='+app_url,'--user-data-dir='+str(profile),'--disk-cache-dir='+str(root/'runtime/cache/browser'),'--no-first-run','--no-default-browser-check'],cwd=root,env={**os.environ,**configure(root,activate=False)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     return True
 
 def _main(argv=None):
