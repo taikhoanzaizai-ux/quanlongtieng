@@ -445,6 +445,74 @@ class Caption(BaseModel):
     source_start:float|None=None
     source_end:float|None=None
     target_language:str|None=None
+class AiDancingRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    reference: str
+
+
+def synthesize_aidancing(b, jid):
+    reference = media(b.reference)
+    info = metadata(reference)
+    if not info['audio'] or not 0 < info['duration'] <= 120:
+        raise ValueError('Chọn tệp âm thanh có giọng nói, dài tối đa 120 giây.')
+    text = b.text.strip()
+    if not text or len(text.encode('utf-16-le')) // 2 > 2000:
+        raise ValueError('AI Dancing cần lời đọc từ 1 đến 2.000 ký tự.')
+
+    if importlib.util.find_spec('playwright') is None:
+        message(jid, 'Đang cài bộ kết nối AI Dancing cho lần đầu…')
+        try:
+            subprocess.run(
+                [sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
+                 '--no-input', '--timeout', '15', '--retries', '1', 'playwright>=1.49,<2'],
+                capture_output=True, timeout=180, check=True, **hidden_process(),
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise RuntimeError('Chưa tải được bộ kết nối AI Dancing. Kiểm tra kết nối Internet rồi thử lại.') from exc
+        importlib.invalidate_caches()
+
+    from playwright.sync_api import Error, TimeoutError, sync_playwright
+
+    with tempfile.TemporaryDirectory(prefix='aidancing-') as folder:
+        sample = Path(folder) / 'voice-sample.mp3'
+        generated = Path(folder) / 'generated-audio'
+        run(['-i', reference, '-vn', '-ac', '1', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '128k', sample])
+        message(jid, 'Đang mở AI Dancing trong nền…')
+        try:
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel='msedge', headless=True)
+                with browser.new_context(accept_downloads=True) as context:
+                    page = context.new_page()
+                    page.goto('https://audio.aidancing.net/', wait_until='domcontentloaded', timeout=30000)
+                    page.locator('#text').fill(text, timeout=10000)
+                    page.locator('input#audio').set_input_files(str(sample), timeout=10000)
+                    page.locator('#go').click(timeout=10000)
+                    message(jid, 'AI Dancing đang tạo giọng…')
+                    result = page.locator('#jobs li').filter(has_text=text).first
+                    download_link = result.locator('a[download]')
+                    download_link.wait_for(state='visible', timeout=180000)
+                    with page.expect_download(timeout=30000) as download:
+                        download_link.click()
+                    download.value.save_as(str(generated))
+        except TimeoutError as exc:
+            raise RuntimeError('AI Dancing chưa trả âm thanh hoặc đang yêu cầu thao tác trên web. Thử lại sau hoặc mở audio.aidancing.net.') from exc
+        except Error as exc:
+            raise RuntimeError('Không kết nối được AI Dancing. Kiểm tra mạng và Microsoft Edge.') from exc
+
+        out = newpath('.wav')
+        try:
+            run(['-i', generated, '-vn', '-c:a', 'pcm_s16le', out])
+        except Exception:
+            out.unlink(missing_ok=True)
+            raise
+        return {'id': out.name}
+
+
+@APP.post('/api/tts/aidancing')
+def aidancing_route(b: AiDancingRequest):
+    return schedule(synthesize_aidancing, b)
+
+
 class TtsRequest(BaseModel):
     text:str=Field(min_length=1)
     voice:str='Hải Đăng'
