@@ -128,7 +128,82 @@ function captureWorkspace(){pausePlayback();const controls={};for(const el of do
 async function receiveWorkspace(p){if(p?.version!==1||!Array.isArray(p.state?.editor?.clips)||!Array.isArray(p.assets)||p.state.editor.clips.some(c=>!EditMath.valid(c)))throw Error('Dữ liệu chuyển cửa sổ không hợp lệ.');pausePlayback();resetMedia();sourceFile=p.source?.file||null;engineVideo=p.source?.engineId||null;const src=apiEnabled&&engineVideo?'/api/files/'+engineVideo:sourceFile?urlFor('video',sourceFile):p.source?.url||'demo.mp4';await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{cleanup();reject(Error('Chưa đọc được nguồn ở cửa sổ mới. Chọn lại tệp video.'))},15000);function cleanup(){clearTimeout(timer);video.removeEventListener('loadedmetadata',ok);video.removeEventListener('error',bad)}function ok(){cleanup();resolve()}function bad(){cleanup();reject(Error('Không mở được nguồn video tại cửa sổ này.'))}video.addEventListener('loadedmetadata',ok);video.addEventListener('error',bad);video.src=src;video.load()});reset();state=structuredClone(p.state);for(const[id,value]of Object.entries(p.controls||{})){const el=$(id);if(!el||['password','file'].includes(el.type))continue;if(el.type==='checkbox')el.checked=!!value;else el.value=value}$('projectName').value=p.name||'Dự án';dubFile=p.dub?.file||null;engineDub=p.dub?.engineId||null;fontFile=p.font?.file||null;engineFont=p.font?.engineId||null;refFile=p.reference||null;if(refFile){$('refPlayer').src=urlFor('ref',refFile);$('refPlayer').hidden=false}const base=data().assets.find(a=>a.base);$('fileName').textContent=sourceFile?.name||base?.name||'Video dự án';$('fileInfo').textContent=video.videoWidth+' × '+video.videoHeight+' · '+fmt(video.duration);$('sampleBadge').textContent=state.isSample?'DỰ ÁN MẪU':'VIDEO CỦA BẠN';$('sampleMark').hidden=!state.isSample;document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.mode===state.voiceMode));['preset','clone','upload'].forEach(k=>$(k+'Box').hidden=k!==state.voiceMode);if(p.dub?.url){voiceAudio.src=dubFile?urlFor('dub',dubFile):p.dub.url;$('dubPlayer').src=voiceAudio.src;$('dubPlayer').hidden=false}if(fontFile){const face=new FontFace('TransferredFont',await fontFile.arrayBuffer());await face.load();document.fonts.add(face);if(![...$('fontFamily').options].some(x=>x.value==='TransferredFont'))$('fontFamily').add(new Option(fontFile.name,'TransferredFont'));$('fontFamily').value='TransferredFont'}for(const entry of p.assets){const a=asset(entry.id);if(!a)continue;const url=entry.engineId&&apiEnabled?'/api/files/'+entry.engineId:entry.file?URL.createObjectURL(entry.file):entry.url;if(!url)continue;const r=makeRuntime(a,url,entry.file);r.ownedURL=!!entry.file&&!(entry.engineId&&apiEnabled);r.engineId=entry.engineId;waveform(a,r)}window.TextTools?.sync();window.EraseTools?.refresh();baseCaptions=Array.isArray(p.baseCaptions)?structuredClone(p.baseCaptions):[];renderCaptions();renderScenes();restore();selected=p.selected||null;setAspect();seek(p.time||0);render();document.querySelectorAll('[data-effect]').forEach(b=>b.classList.toggle('selected',b.dataset.effect===state.effect));status('Đã nhận đầy đủ timeline và tệp nguồn từ cửa sổ kia. Hai cửa sổ chỉnh sửa độc lập; dùng Gửi về cửa sổ chính để chuyển kết quả.')}
 async function payload(){if(!data().clips.length)throw Error('Timeline đang trống.');const clips=[];for(const c of data().clips){const value={...c};delete value.assetId;if(c.kind!=='text')value.media=await ensureAsset(asset(c.assetId));clips.push(value)}let font=null;if(fontFile&&/^(CustomFont|TransferredFont)/.test($('fontFamily').value)){if(!engineFont)engineFont=(await upload(fontFile,'font')).id;font=engineFont}return{clips,captions:state.captions,style:getStyle(),font,erase_regions:state.eraseRegions||[],...frameConfig(),output_folder:outputToken,output_name:$('projectName').value}}
 async function saveBlob(blob,extension){const name=($('projectName').value||'Revoice-video').replace(/[<>:"/\\|?*]/g,'_')+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+extension;if(apiEnabled&&outputToken){const uploaded=await upload(new File([blob],name,{type:blob.type}),'video');const saved=await request('/api/output/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media:uploaded.id,folder:outputToken,name:name.replace(/\.webm$/i,'')})});status('Đã lưu: '+saved.path)}else if(outputDirectory){const handle=await outputDirectory.getFileHandle(name,{create:true}),writer=await handle.createWritable();await writer.write(blob);await writer.close();status('Đã lưu '+name+' vào thư mục đã chọn.')}else download(blob,name,blob.type)}
-async function exportTimeline(){if(exporting)return;if(apiEnabled&&!outputToken){try{await defaultFolder()}catch(e){status(e.message,true);toast(e.message);return}}let range;try{frameDimensions('webm');range=exportRange()}catch(e){status(e.message,true);toast(e.message);return}pausePlayback();exporting=true;abortExport=false;const exportControls=['exportFormat','outputPick','outputUsePath','outputDefault','outputPath','previewScale','ratioWidth','ratioHeight','frameFit','frameColor','exportRangeEnabled','exportRangeStart','exportRangeEnd','exportRangeIn','exportRangeOut','exportRangeAll','editExportRange'].map($);exportControls.forEach(el=>el.disabled=true);$('startExport').disabled=true;$('cancelExport').disabled=$('exportFormat').value==='mp4';$('exportProgress').hidden=false;const previous=t;let recorder,stream,recorded;try{if($('exportFormat').value==='mp4'){if(!requireEngine())return;$('exportStatus').textContent='Đang xuất MP4 bằng bộ xử lý. Tiến trình hiện ở thông báo tác vụ.';const result=await job('/api/timeline/render',{...await payload(),export_start:range.start,export_end:range.end},null);if(result.saved_path){$('exportStatus').textContent='Đã lưu: '+result.saved_path;status('Đã lưu MP4: '+result.saved_path)}else{const a=document.createElement('a');a.href='/api/files/'+result.id+'?download=1';a.download=($('projectName').value||'Revoice-video')+'.mp4';a.textContent='Tải video MP4 đã xuất';if(result.warnings?.length){$('exportStatus').replaceChildren(document.createTextNode(result.warnings.join(' ')+' '),a)}else{a.click();$('exportStatus').textContent='Đã xuất MP4 vào Downloads của trình duyệt.'}}if(result.warnings?.length){status(result.warnings.join(' '),true)}$('exportProgress').value=100;return}if(!window.MediaRecorder)throw Error('Trình duyệt không hỗ trợ ghi WebM.');await audioReady();if(!destination)throw Error('Không tạo được bộ trộn âm thanh trình duyệt.');exportStop=range.end;await prepareAt(range.start);draw();stream=canvas().captureStream(30);for(const track of destination.stream.getAudioTracks())stream.addTrack(track);const type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(s=>MediaRecorder.isTypeSupported(s));if(!type)throw Error('Trình duyệt không hỗ trợ WebM.');const chunks=[];recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6000000});recorded=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>resolve(new Blob(chunks,{type}));recorder.onerror=()=>reject(Error('Ghi video thất bại.'))});recorder.start(250);await playPlayback();if(!playing)throw Error('Chưa phát được các tệp nguồn để ghi.');await new Promise((resolve,reject)=>{const timer=setInterval(()=>{const percent=(t-range.start)/(range.end-range.start)*100;$('exportProgress').value=percent;$('exportStatus').textContent='Đang ghi vùng xuất '+Math.round(percent)+'%';if(abortExport||!playing){clearInterval(timer);if(!abortExport&&t<range.end-.12)reject(Error('Phát nguồn bị dừng trước khi hết timeline; chưa lưu video thiếu.'));else resolve()}},80)});pausePlayback();recorder.stop();const blob=await recorded;if(!abortExport){await saveBlob(blob,'webm');$('exportStatus').textContent='Đã xuất WebM theo timeline.';$('exportProgress').value=100}else $('exportStatus').textContent='Đã hủy xuất.'}catch(e){$('exportStatus').textContent=e.message;status(e.message,true);toast(e.message)}finally{pausePlayback();if(recorder&&recorder.state!=='inactive'){recorder.stop();if(recorded)await recorded.catch(()=>{})}stream?.getVideoTracks().forEach(tr=>tr.stop());exporting=false;exportStop=null;exportControls.forEach(el=>el.disabled=false);$('startExport').disabled=false;$('cancelExport').disabled=true;seek(previous)}}
+let renderedVideo = null;
+let backgroundExport = false;
+const exportNotice = $('exportNotice');
+const saveRenderedButton = $('saveRenderedVideo');
+const hideExportButton = $('hideExport');
+
+function showExportNotice(message) {
+  exportNotice.textContent = message;
+  exportNotice.hidden = !message;
+}
+
+function syncExportFormat() {
+  const mp4 = $('exportFormat').value === 'mp4';
+  $('exportFolder').hidden = mp4;
+  $('mp4SaveHint').hidden = !mp4;
+}
+
+$('exportFormat').addEventListener('change', syncExportFormat);
+syncExportFormat();
+exportNotice.onclick = () => $('exportDialog').showModal();
+hideExportButton.onclick = () => $('exportDialog').close();
+
+saveRenderedButton.onclick = async () => {
+  if (!renderedVideo || saveRenderedButton.disabled) return;
+  saveRenderedButton.disabled = true;
+  try {
+    const folder = await request('/api/output/folder', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    if (folder.cancelled) return;
+    const saved = await request('/api/output/save', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({media: renderedVideo.id, folder: folder.token, name: renderedVideo.name}),
+    });
+    renderedVideo = null;
+    saveRenderedButton.hidden = true;
+    $('startExport').disabled = false;
+    $('exportStatus').textContent = 'Đã lưu: ' + saved.path;
+    showExportNotice('');
+    toast('Đã lưu video MP4: ' + saved.path);
+  } catch (error) {
+    $('exportStatus').textContent = 'Chưa lưu được video. ' + error.message;
+  } finally {
+    saveRenderedButton.disabled = false;
+  }
+};
+
+async function exportMp4(range) {
+  const name = $('projectName').value || 'Revoice-video';
+  showExportNotice('');
+  $('exportStatus').textContent = 'Đang chuẩn bị nguồn video.';
+  $('exportProgress').removeAttribute('value');
+  const input = await payload();
+  $('exportStatus').textContent = 'Đang xuất MP4. Bạn có thể ẩn tiến độ và tiếp tục dựng.';
+  backgroundExport = true;
+  exporting = false;
+  hideExportButton.hidden = false;
+  showExportNotice('Đang xuất MP4…');
+  const result = await job('/api/timeline/render', {
+    ...input,
+    output_folder: null,
+    export_start: range.start,
+    export_end: range.end,
+  }, null);
+  renderedVideo = {id: result.id, name};
+  const warning = (result.warnings || []).join(' ');
+  $('exportStatus').textContent = ['Đã xuất xong MP4. Bấm Chọn nơi lưu video.', warning].filter(Boolean).join(' ');
+  $('exportProgress').value = 100;
+  saveRenderedButton.hidden = false;
+  showExportNotice('Video đã xuất xong · Chọn nơi lưu');
+  toast('Video MP4 đã xuất xong. Bấm thông báo để chọn nơi lưu.');
+}
+async function exportTimeline(){if(exporting||backgroundExport||renderedVideo)return;const mp4=$('exportFormat').value==='mp4';if(!mp4&&apiEnabled&&!outputToken){try{await defaultFolder()}catch(e){status(e.message,true);toast(e.message);return}}let range;try{frameDimensions('webm');range=exportRange()}catch(e){status(e.message,true);toast(e.message);return}pausePlayback();exporting=true;abortExport=false;const exportControls=['exportFormat','outputPick','outputUsePath','outputDefault','outputPath','previewScale','ratioWidth','ratioHeight','frameFit','frameColor','exportRangeEnabled','exportRangeStart','exportRangeEnd','exportRangeIn','exportRangeOut','exportRangeAll','editExportRange'].map($);exportControls.forEach(el=>el.disabled=true);$('startExport').disabled=true;$('cancelExport').disabled=$('exportFormat').value==='mp4';$('exportProgress').hidden=false;const previous=t;let recorder,stream,recorded;try{if(mp4){if(!requireEngine())return;await exportMp4(range);return}if(!window.MediaRecorder)throw Error('Trình duyệt không hỗ trợ ghi WebM.');await audioReady();if(!destination)throw Error('Không tạo được bộ trộn âm thanh trình duyệt.');exportStop=range.end;await prepareAt(range.start);draw();stream=canvas().captureStream(30);for(const track of destination.stream.getAudioTracks())stream.addTrack(track);const type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(s=>MediaRecorder.isTypeSupported(s));if(!type)throw Error('Trình duyệt không hỗ trợ WebM.');const chunks=[];recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6000000});recorded=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>resolve(new Blob(chunks,{type}));recorder.onerror=()=>reject(Error('Ghi video thất bại.'))});recorder.start(250);await playPlayback();if(!playing)throw Error('Chưa phát được các tệp nguồn để ghi.');await new Promise((resolve,reject)=>{const timer=setInterval(()=>{const percent=(t-range.start)/(range.end-range.start)*100;$('exportProgress').value=percent;$('exportStatus').textContent='Đang ghi vùng xuất '+Math.round(percent)+'%';if(abortExport||!playing){clearInterval(timer);if(!abortExport&&t<range.end-.12)reject(Error('Phát nguồn bị dừng trước khi hết timeline; chưa lưu video thiếu.'));else resolve()}},80)});pausePlayback();recorder.stop();const blob=await recorded;if(!abortExport){await saveBlob(blob,'webm');$('exportStatus').textContent='Đã xuất WebM theo timeline.';$('exportProgress').value=100}else $('exportStatus').textContent='Đã hủy xuất.'}catch(e){$('exportStatus').textContent=e.message;status(e.message,true);toast(e.message);if(mp4)showExportNotice('Xuất MP4 thất bại · Xem chi tiết')}finally{if(!mp4)pausePlayback();backgroundExport=false;hideExportButton.hidden=true;if(recorder&&recorder.state!=='inactive'){recorder.stop();if(recorded)await recorded.catch(()=>{})}stream?.getVideoTracks().forEach(tr=>tr.stop());exporting=false;exportStop=null;exportControls.forEach(el=>el.disabled=false);$('startExport').disabled=Boolean(renderedVideo);$('cancelExport').disabled=true;if(!mp4)seek(previous)}}
 async function chooseFolder(manual=false){try{if(apiEnabled){const r=await request('/api/output/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:manual?$('outputPath').value:''})});if(r.cancelled)return;outputToken=r.token;outputDirectory=null;$('outputPath').value=r.path;$('outputFolderStatus').textContent='MP4 và WebM sẽ lưu trực tiếp vào thư mục này.'}else{if(manual)return toast('Nhập đường dẫn trực tiếp chỉ dùng trong bản Windows.');if(!window.showDirectoryPicker)return toast('Trình duyệt không cho chọn thư mục ở đây. Dùng Downloads hoặc mở bản Windows.');outputDirectory=await window.showDirectoryPicker({mode:'readwrite'});outputToken=null;$('outputPath').value=outputDirectory.name;$('outputFolderStatus').textContent='WebM sẽ ghi vào thư mục đã được trình duyệt cấp quyền.'}}catch(e){if(e.name!=='AbortError'){status(e.message,true);toast(e.message)}}}
 $('outputPick').onclick=()=>chooseFolder();$('outputUsePath').onclick=()=>chooseFolder(true);$('outputDefault').onclick=()=>defaultFolder().catch(e=>status(e.message,true));
 async function defaultFolder(){outputDirectory=null;if(apiEnabled){const r=await request('/api/output/default');outputToken=r.token;$('outputPath').value=r.path;$('outputFolderStatus').textContent='Mặc định lưu trong exports cạnh file mở phần mềm.'}else{outputToken=null;$('outputPath').value='';$('outputFolderStatus').textContent='Bản demo web dùng thư mục tải xuống của trình duyệt.'}}
