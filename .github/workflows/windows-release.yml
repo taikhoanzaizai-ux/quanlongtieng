@@ -35,4 +35,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git push origin "refs/tags/$tag"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release create $tag Quan-Auto-Long-Tieng-Windows.zip --verify-tag --latest --title "Quân Auto Lồng Tiếng $version" --generate-notes
+          $asset = Get-Item -LiteralPath 'Quan-Auto-Long-Tieng-Windows.zip'
+          @{
+            version = $version
+            size = $asset.Length
+            digest = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json -Compress | Set-Content -LiteralPath windows-update.json -Encoding utf8NoBOM
+          gh release create $tag Quan-Auto-Long-Tieng-Windows.zip windows-update.json --verify-tag --latest --title "Quân Auto Lồng Tiếng $version" --generate-notes
