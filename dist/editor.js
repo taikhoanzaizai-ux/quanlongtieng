@@ -164,7 +164,7 @@ saveRenderedButton.onclick = async () => {
     const saved = await request('/api/output/save', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({media: renderedVideo.id, folder: folder.token, name: renderedVideo.name}),
+      body: JSON.stringify({media: renderedVideo.id, folder: folder.token, name: renderedVideo.name, finalize_render: true}),
     });
     renderedVideo = null;
     saveRenderedButton.hidden = true;
