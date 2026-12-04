@@ -1066,7 +1066,10 @@ def pick_output_folder(b:FolderRequest):
     token=uuid.uuid4().hex;OUTPUT_FOLDERS[token]=path.resolve()
     return {'token':token,'path':str(path.resolve())}
 
-def save_output_copy(out,token,name):
+RENDERED_OUTPUTS={}
+RENDER_SAVE_LOCK=threading.Lock()
+
+def save_output_copy(out,token,name,move=False):
     if not token:return None
     folder=OUTPUT_FOLDERS.get(token)
     if not folder or not folder.is_dir():raise ValueError('Thư mục xuất chưa được xác nhận hoặc bộ xử lý đã khởi động lại; chọn lại thư mục.')
@@ -1075,7 +1078,20 @@ def save_output_copy(out,token,name):
     for i in range(10000):
         target=folder/(name+(' ('+str(i+1)+')' if i else '')+out.suffix)
         try:
-            with target.open('xb') as dest,out.open('rb') as source:shutil.copyfileobj(source,dest,1024*1024)
+            if move and os.name=='nt':
+                import errno
+                try:
+                    out.rename(target)
+                    return str(target)
+                except OSError as exc:
+                    if exc.errno!=errno.EXDEV and getattr(exc,'winerror',None)!=17:
+                        raise
+            with out.open('rb') as source,target.open('xb') as dest:
+                try:shutil.copyfileobj(source,dest,4*1024*1024)
+                except OSError:
+                    dest.close()
+                    target.unlink(missing_ok=True)
+                    raise
             return str(target)
         except FileExistsError:continue
     raise RuntimeError('Quá nhiều tệp trùng tên. Đổi tên dự án để lưu.')
@@ -1084,12 +1100,23 @@ class SaveOutputRequest(BaseModel):
     media:str
     folder:str
     name:str='Revoice-video'
+    finalize_render:bool=False
 
 @APP.post('/api/output/save')
 def save_output_route(b:SaveOutputRequest):
-    out=media(b.media)
-    if out.suffix not in ('.webm','.mp4'):raise HTTPException(400,'Chỉ lưu tệp video MP4/WebM từ tính năng này.')
-    try:return {'path':save_output_copy(out,b.folder,b.name)}
+    try:
+        if b.finalize_render:
+            with RENDER_SAVE_LOCK:
+                previous=RENDERED_OUTPUTS.get(b.media)
+                if previous and (OUTPUT_FOLDERS.get(b.folder),b.name)==previous[:2] and Path(previous[2]).is_file():
+                    return {'path':previous[2]}
+                if b.media in RENDERED_OUTPUTS:
+                    path=save_output_copy(media(b.media),b.folder,b.name,move=True)
+                    RENDERED_OUTPUTS[b.media]=(OUTPUT_FOLDERS[b.folder],b.name,path)
+                    return {'path':path}
+        out=media(b.media)
+        if out.suffix not in ('.webm','.mp4'):raise HTTPException(400,'Chỉ lưu tệp video MP4/WebM từ tính năng này.')
+        return {'path':save_output_copy(out,b.folder,b.name)}
     except ValueError as e:raise HTTPException(400,str(e)) from e
 
 def validate_edit(b):
@@ -1107,8 +1134,8 @@ def validate_edit(b):
         if c.source_in+c.duration*c.speed>cache[c.media]['duration']+.18:raise ValueError('Clip '+c.id+' vượt quá thời lượng tệp nguồn. Cắt lại điểm kết thúc hoặc liên kết đúng tệp.')
     return duration,cache
 
-def edit_audio(b,out,jid,spoken_only=False):
-    dur,cache=validate_edit(b)
+def edit_audio(b,out,jid,spoken_only=False,validated=None):
+    dur,cache=validated if validated is not None else validate_edit(b)
     candidates=[c for c in b.clips if c.kind in ('video','audio') and c.volume>0 and cache[c.media]['audio']]
     if spoken_only:
         voices=[c for c in candidates if c.role in ('voice','dialogue')]
@@ -1166,8 +1193,9 @@ def render_edit(b,jid):
     ranged=b.export_start>0 or region_end<dur
     info=cache[video_clip.media] if video_clip else {'width':1920,'height':1080}
     w,h=render_dimensions(b,info);tmp=DATA/('edit-'+uuid.uuid4().hex);tmp.mkdir()
+    encoder_threads=str(min(4,os.cpu_count() or 2))
     try:
-        audio=tmp/'mix.wav';edit_audio(b,audio,jid)
+        audio=tmp/'mix.wav';edit_audio(b,audio,jid,validated=(dur,cache))
         fonts=tmp/'fonts';fonts.mkdir();font=b.style.font
         if b.font:
             from fontTools.ttLib import TTFont
@@ -1217,9 +1245,9 @@ def render_edit(b,jid):
             message(jid,f'Đang xuất hình lượt {pass_no+1}/{len(chunks)} (tối đa 8 nguồn/lượt)…')
             maps=['-map','[final]']+(['-map','[regionaudio]' if ranged else f'{audio_index}:a:0','-c:a','libopus' if webm else 'aac'] if final else ['-an'])
             if webm:
-                encoding=['-c:v','libvpx-vp9','-threads','2','-deadline','good','-cpu-used','4','-crf','30','-b:v','0']
+                encoding=['-c:v','libvpx-vp9','-threads',encoder_threads,'-row-mt','1','-deadline','good','-cpu-used','4','-crf','30','-b:v','0']
             else:
-                encoding=['-c:v','libx264','-threads','2','-preset','fast' if final else 'ultrafast','-crf','20' if final else '16','-movflags','+faststart']
+                encoding=['-c:v','libx264','-threads',encoder_threads,'-preset','fast' if final else 'ultrafast','-crf','20' if final else '16','-movflags','+faststart']
             try:
                 run([*args,'-filter_complex_threads','1','-filter_complex',';'.join(filters),*maps,'-t',region_duration if final else dur,*encoding,out],cwd=tmp)
             except Exception:
@@ -1230,6 +1258,8 @@ def render_edit(b,jid):
         try:saved=save_output_copy(out,b.output_folder,b.output_name)
         except (ValueError,OSError) as e:
             saved=None;warnings.append('Video đã xuất nhưng chưa chép vào thư mục chọn: '+str(e)+'. Bản hoàn chỉnh còn trong data; chọn thư mục lại hoặc tải tệp kết quả.')
+        if not b.output_folder:
+            RENDERED_OUTPUTS[out.name]=None
         return {'id':out.name,'saved_path':saved,'duration':region_duration,'export_start':b.export_start,'export_end':region_end,'warnings':warnings}
     finally:shutil.rmtree(tmp,ignore_errors=True)
 
