@@ -49,8 +49,8 @@ def media(media_id):
     if not p.is_file():raise HTTPException(404,'Tệp không tồn tại. Vui lòng chọn lại.')
     return p
 
-def metadata(p):
-    s=run(['-i',p],check=False).stderr
+def metadata(p,probe=None):
+    s=probe if probe is not None else run(['-i',p],check=False).stderr
     m=re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)',s)
     if not m:raise RuntimeError('Không đọc được thời lượng tệp.')
     dur=int(m[1])*3600+int(m[2])*60+float(m[3])
@@ -150,20 +150,34 @@ def prepare_video_file(source,jid,name='Video.mp4',force=False):
     probe=run(['-i',source],check=False).stderr
     if not re.search(r'Video:',probe):raise ValueError('Tệp không có luồng hình video đọc được. Tệp có thể hỏng, là trang web đổi đuôi MP4 hoặc chưa tải xong.')
     compatible=bool(re.search(r'Video: h264\b[^\n]*\byuv420p\b',probe)) and not force
-    out=newpath('.mp4');thumb=newpath('.jpg')
+    source_info=metadata(source,probe)
+    audio_streams=re.findall(r'Audio: ([\w]+)',probe)
+    aac_or_silent=not audio_streams or audio_streams==['aac']
+    # Only reuse media already stored in DATA. Sources from URL downloads
+    # can be temporary and are removed after preparation.
+    direct=(compatible and aac_or_silent and source.suffix.lower()=='.mp4'
+            and source.parent==DATA and re.search(r'Input #0, mov,mp4,',probe))
+    out=source if direct else newpath('.mp4')
+    thumb=newpath('.jpg')
     try:
         args=['-fflags','+genpts','-i',source,'-map','0:v:0','-map','0:a:0?','-sn','-dn']
         if compatible:args+=['-c:v','copy']
         else:args+=['-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p']
-        prepare_with_progress([*args,'-c:a','aac','-b:a','192k','-movflags','+faststart',out],jid,metadata(source)['duration'])
-        info=metadata(out)
+        if direct:
+            info=source_info
+            message(jid,'Video tương thích. Đang tạo ảnh xem trước…')
+        else:
+            audio_args=['-c:a','copy'] if aac_or_silent and not force else ['-c:a','aac','-b:a','192k']
+            prepare_with_progress([*args,*audio_args,'-movflags','+faststart',out],jid,source_info['duration'])
+            info=metadata(out)
         run(['-ss',min(.1,info['duration']/2),'-i',out,'-frames:v','1','-vf','scale=240:-2',thumb])
         from PIL import Image
         with Image.open(thumb) as image:image.verify()
         result={'id':out.name,'thumbnail':thumb.name,'name':name,'duration':info['duration'],'width':info['width'],'height':info['height'],'reencoded':not compatible}
         PREVIEW_CACHE[key]=result;return result
     except Exception as exc:
-        out.unlink(missing_ok=True);thumb.unlink(missing_ok=True)
+        if not direct:out.unlink(missing_ok=True)
+        thumb.unlink(missing_ok=True)
         raise RuntimeError('Không chuẩn bị được hình video. Tệp có thể hỏng hoặc thiếu codec. Chi tiết: '+str(exc)[-1400:]) from exc
 
 def prepare_video_job(b,jid):return prepare_video_file(media(b.media),jid,b.name,b.force)
